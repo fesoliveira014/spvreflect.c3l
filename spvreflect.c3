@@ -1,6 +1,6 @@
 module spvreflect;
 
-// SPIRV-Reflect (Khronos), vendored at tag vulkan-sdk-1.4.341.0 for BOTH
+// SPIRV-Reflect (Khronos), vendored at tag vulkan-sdk-1.4.370.0 for BOTH
 // platforms (gcc on linux, MSVC /MT on windows; see README for the exact build commands).
 // Both libs must come from the same tag: push-block `size` semantics changed
 // at vulkan-sdk-1.4.304 (tight vs padded), which consumers validate against.
@@ -10,11 +10,11 @@ module spvreflect;
 // stage), enumerate push-constant blocks and their member shapes, destroy the
 // module.
 
-// SpvReflectShaderModule is a large value struct (1216 bytes on both x64
+// SpvReflectShaderModule is a large value struct (1232 bytes on both x64
 // platforms at the pinned tag, measured with a C offsetof/sizeof probe). The C
 // API only ever takes/returns it by pointer, so the engine treats it as opaque
 // sized storage: allocate a SHADER_MODULE_SIZE byte blob and pass its pointer.
-// non-inline: a 1216-byte value struct, not a pointer handle — inline void*
+// non-inline: a 1232-byte value struct, not a pointer handle — inline void*
 // would misrepresent the ABI.
 typedef ShaderModule     = void;
 
@@ -29,7 +29,16 @@ typedef EntryPoint      = void;
 typedef BlockVariable   = void;
 typedef TypeDescription = void;
 
-const usz SHADER_MODULE_SIZE = 1216;
+const usz SHADER_MODULE_SIZE = 1232;
+const usz OFFSET_GRAPH_COUNT = 1208;
+const usz OFFSET_GRAPHS = 1216;
+const usz OFFSET_RESOURCE_HEAP_COUNT = 148;
+const usz OFFSET_RESOURCE_HEAP = 152;
+const usz OFFSET_SAMPLER_HEAP_COUNT = 160;
+const usz OFFSET_SAMPLER_HEAP = 168;
+const usz OFFSET_DESCRIPTOR_DESCRIPTION = 592;
+const usz OFFSET_TENSOR = 348;
+const MAX_ARRAY_DIMS = 32;
 
 // Verified byte offsets of the three read fields within
 // SpvReflectDescriptorBinding (measured with offsetof against the SDK header;
@@ -66,10 +75,12 @@ const usz OFFSET_TYPE_DESCRIPTION_FLAGS    = 28;
 constdef DescriptorType : int
 {
     DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER = 1,
+    DESCRIPTOR_TYPE_SAMPLED_IMAGE          = 2,
     DESCRIPTOR_TYPE_STORAGE_IMAGE          = 3,
     DESCRIPTOR_TYPE_UNIFORM_BUFFER         = 6,
     DESCRIPTOR_TYPE_STORAGE_BUFFER         = 7,
     DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR = 1000150000,
+    DESCRIPTOR_TYPE_TENSOR_ARM = 1000460000,
 }
 
 constdef ReflectResult : int
@@ -100,9 +111,80 @@ constdef TypeFlags : uint
     TYPE_FLAG_FLOAT     = 0x00000008,
     TYPE_FLAG_VECTOR    = 0x00000100,
     TYPE_FLAG_MATRIX    = 0x00000200,
+    TYPE_FLAG_EXTERNAL_TENSOR_ARM = 0x00200000,
     TYPE_FLAG_STRUCT    = 0x10000000,
     TYPE_FLAG_ARRAY     = 0x20000000,
     TYPE_FLAG_REF       = 0x40000000,
+}
+
+struct TensorTraits {
+    uint rank;
+    uint[MAX_ARRAY_DIMS] dims;
+}
+
+struct GraphEntryPoint {
+    ZString name;
+    uint id;
+    uint input_count;
+    DescriptorBinding** inputs;
+    uint output_count;
+    DescriptorBinding** outputs;
+}
+
+struct EntryPointResourceHeapAccess {
+    ZString heap_name;
+    uint runtime_array_type_id;
+    uint stride;
+    DescriptorType descriptor_type;
+    TypeDescription* type_description;
+}
+
+struct EntryPointSamplerHeapAccess {
+    ZString heap_name;
+    uint runtime_array_type_id;
+    uint stride;
+    TypeDescription* type_description;
+}
+
+$assert TensorTraits::size == 132;
+$assert GraphEntryPoint::size == 40;
+$assert EntryPointResourceHeapAccess::size == 32;
+$assert EntryPointSamplerHeapAccess::size == 24;
+
+extern fn GraphEntryPoint* ShaderModule.get_graph_entry_point(&self, ZString name) @cname("spvReflectGetGraphEntryPoint");
+
+fn GraphEntryPoint[] ShaderModule.graph_entry_points(&self) {
+    uint count = *(uint*)((char*)self + OFFSET_GRAPH_COUNT);
+    if (!count) return {};
+    GraphEntryPoint* entries = *(GraphEntryPoint**)((char*)self + OFFSET_GRAPHS);
+    return entries[:count];
+}
+
+fn EntryPointResourceHeapAccess[] EntryPoint.resource_heap_accesses(&self) {
+    uint count = *(uint*)((char*)self + OFFSET_RESOURCE_HEAP_COUNT);
+    if (!count) return {};
+    EntryPointResourceHeapAccess* accesses = *(EntryPointResourceHeapAccess**)((char*)self + OFFSET_RESOURCE_HEAP);
+    return accesses[:count];
+}
+
+fn EntryPointSamplerHeapAccess[] EntryPoint.sampler_heap_accesses(&self) {
+    uint count = *(uint*)((char*)self + OFFSET_SAMPLER_HEAP_COUNT);
+    if (!count) return {};
+    EntryPointSamplerHeapAccess* accesses = *(EntryPointSamplerHeapAccess**)((char*)self + OFFSET_SAMPLER_HEAP);
+    return accesses[:count];
+}
+
+fn TypeDescription* DescriptorBinding.type_description(&self) {
+    return *(TypeDescription**)((char*)self + OFFSET_DESCRIPTOR_DESCRIPTION);
+}
+
+fn TypeFlags TypeDescription.type_flags(&self) {
+    return *(TypeFlags*)((char*)self + OFFSET_TYPE_DESCRIPTION_FLAGS);
+}
+
+fn TensorTraits* TypeDescription.tensor_traits(&self) {
+    if (((uint)self.type_flags() & (uint)TypeFlags.TYPE_FLAG_EXTERNAL_TENSOR_ARM) == 0) return null;
+    return (TensorTraits*)((char*)self + OFFSET_TENSOR);
 }
 
 extern fn ReflectResult ShaderModule.enumerate_descriptor_bindings(&self, uint* count, DescriptorBinding** bindings) @cname("spvReflectEnumerateDescriptorBindings");
@@ -155,7 +237,7 @@ fn TypeFlags BlockVariable.type_flags(&self) {
     TypeDescription* description =
         *(TypeDescription**)((char*)self + OFFSET_BLOCK_TYPE_DESCRIPTION);
     if (description == null) return TYPE_FLAG_UNDEFINED;
-    return *(TypeFlags*)((char*)description + OFFSET_TYPE_DESCRIPTION_FLAGS);
+    return description.type_flags();
 }
 
 fn uint BlockVariable.scalar_width(&self) {

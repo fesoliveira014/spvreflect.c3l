@@ -6,12 +6,12 @@ push-constant blocks). Static libraries for linux-x64 (vendored) and windows-x64
 
 ## Vendored library version
 
-Both libraries are built from tag **vulkan-sdk-1.4.341.0** and must stay on one
+Both libraries are built from tag **vulkan-sdk-1.4.370.0** and must stay on one
 tag: push-block `size` semantics changed at vulkan-sdk-1.4.304 (padded before,
 tight after), and consumers validate against the reported sizes.
 
 ```sh
-git clone --depth 1 --branch vulkan-sdk-1.4.341.0 https://github.com/KhronosGroup/SPIRV-Reflect
+git clone --depth 1 --branch vulkan-sdk-1.4.370.0 https://github.com/KhronosGroup/SPIRV-Reflect
 cd SPIRV-Reflect
 gcc -O2 -DNDEBUG -c spirv_reflect.c -o spirv_reflect.o        # linux-x64
 ar rcs libspvreflect.a spirv_reflect.o
@@ -27,6 +27,15 @@ lib /nologo /OUT:spvreflect.lib spirv_reflect.obj
 `/MT` matches consumers that link the static CRT (`wincrt: static`).
 
 The binding is MIT-licensed; the vendored library is Apache-2.0 (see `NOTICE`).
+
+## Migrating from SDK 1.4.341
+
+Rebuild consumers with the matching library. Use `SHADER_MODULE_SIZE` for storage, now 1232
+bytes on both x64 targets. `ShaderModule.graph_entry_points()` and `get_graph_entry_point()`
+expose ARM graphs. For tensor descriptors, read `type_description().tensor_traits()` after
+checking the descriptor type. Entry points expose `resource_heap_accesses()` and
+`sampler_heap_accesses()` for SPV_EXT_descriptor_heap. All returned slices and pointers
+borrow module storage and expire when the module is destroyed.
 
 ## Validate the binding
 

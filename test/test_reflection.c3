@@ -180,3 +180,45 @@ fn void non_scalar_member_shapes_are_reflected() @test {
     assert(has_type_flag(nested_member, spvreflect::TypeFlags.TYPE_FLAG_INT));
     assert(nested_member.scalar_width() == 32);
 }
+
+fn void graph_tensor_descriptors() @test {
+    const char[*] GRAPH = $embed("simple_graph.spv");
+    ulong[spvreflect::SHADER_MODULE_SIZE / 8] storage;
+    spvreflect::ShaderModule* reflection = (spvreflect::ShaderModule*)&storage;
+    assert(spvreflect::create_shader_module(GRAPH.len, &GRAPH[0], reflection) == spvreflect::ReflectResult.RESULT_SUCCESS);
+    defer reflection.destroy();
+
+    spvreflect::GraphEntryPoint[] entries = reflection.graph_entry_points();
+    assert(entries.len == 1);
+    spvreflect::GraphEntryPoint* graph = reflection.get_graph_entry_point("main");
+    assert(graph == &entries[0]);
+    assert(graph.name.str_view() == "main");
+    assert(graph.input_count == 2 && graph.output_count == 1);
+    assert(graph.outputs[0].binding_index() == 2);
+
+    spvreflect::DescriptorBinding* input = graph.inputs[0];
+    assert(input.descriptor_type() == spvreflect::DescriptorType.DESCRIPTOR_TYPE_TENSOR_ARM);
+    spvreflect::TensorTraits* tensor = input.type_description().tensor_traits();
+    assert(tensor != null && tensor.rank == 4);
+    assert(tensor.dims[0] == 1 && tensor.dims[1] == 8 && tensor.dims[2] == 16 && tensor.dims[3] == 4);
+}
+
+fn void entry_point_heap_accesses() @test {
+    const char[*] BINDLESS = $embed("bindless.frag.spv");
+    ulong[spvreflect::SHADER_MODULE_SIZE / 8] storage;
+    spvreflect::ShaderModule* reflection = (spvreflect::ShaderModule*)&storage;
+    assert(spvreflect::create_shader_module(BINDLESS.len, &BINDLESS[0], reflection) == spvreflect::ReflectResult.RESULT_SUCCESS);
+    defer reflection.destroy();
+
+    assert(reflection.graph_entry_points().len == 0);
+    spvreflect::EntryPoint* entry = reflection.get_entry_point("main");
+    assert(entry != null);
+    spvreflect::EntryPointResourceHeapAccess[] resources = entry.resource_heap_accesses();
+    spvreflect::EntryPointSamplerHeapAccess[] samplers = entry.sampler_heap_accesses();
+    assert(resources.len == 1 && samplers.len == 1);
+    assert(resources[0].heap_name.str_view() == "resource_heap");
+    assert(samplers[0].heap_name.str_view() == "sampler_heap");
+    assert(resources[0].descriptor_type == spvreflect::DescriptorType.DESCRIPTOR_TYPE_SAMPLED_IMAGE);
+    assert(resources[0].stride == uint::max && samplers[0].stride == uint::max);
+    assert(resources[0].type_description.tensor_traits() == null);
+}
