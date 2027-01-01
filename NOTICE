@@ -6,7 +6,9 @@ SPIRV-Reflect project, licensed under the Apache License 2.0:
   lib) from the same source tag. It is not stored in Git; release artifacts
   carry it.
 
-Both are built from tag vulkan-sdk-1.4.341.0; the commands are in README.md.
+Both are built from tag vulkan-sdk-1.4.370.0; the commands are in README.md.
+The test fixtures simple_graph.spv and bindless.frag.spv are unmodified from
+tests/graph and tests/descriptor_heap/glsl in the same source tag.
 The full license text is in LICENSE.spirv-reflect.apache-2.0.
 See https://github.com/KhronosGroup/SPIRV-Reflect.
 
